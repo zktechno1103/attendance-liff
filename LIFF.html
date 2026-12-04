@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>出退勤報告</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; margin: 0; padding: 16px; background: #f6f6f6; color: #222; }
+  h1 { font-size: 20px; margin: 4px 0 2px; }
+  #who { color: #666; font-size: 13px; margin-bottom: 14px; }
+  .toggle { display: flex; gap: 8px; margin-bottom: 16px; }
+  .toggle button { flex: 1; padding: 16px 0; font-size: 18px; font-weight: bold; border: 2px solid #06C755; background: #fff; color: #06C755; border-radius: 10px; }
+  .toggle button.active { background: #06C755; color: #fff; }
+  label { display: block; font-size: 14px; font-weight: bold; margin: 14px 0 6px; }
+  input[type="time"], input[type="text"] { width: 100%; padding: 12px; font-size: 18px; border: 1px solid #ccc; border-radius: 8px; background: #fff; }
+  #loc { margin: 18px 0 4px; padding: 10px 12px; background: #fff; border: 1px solid #ddd; border-radius: 8px; font-size: 14px; }
+  #submit { width: 100%; margin-top: 18px; padding: 16px 0; font-size: 18px; font-weight: bold; border: none; border-radius: 10px; background: #06C755; color: #fff; }
+  #submit:disabled { background: #9bd8b4; }
+  #msg { margin-top: 14px; font-size: 14px; white-space: pre-wrap; }
+  .err { color: #c00; }
+  .note { color: #666; font-size: 12px; margin-top: 10px; }
+</style>
+</head>
+<body>
+<h1>出退勤報告</h1>
+<div id="who">読み込み中…</div>
+
+<div class="toggle">
+  <button type="button" id="btnIn" class="active">出勤</button>
+  <button type="button" id="btnOut">退勤</button>
+</div>
+
+<div id="panelIn">
+  <label for="startTime">① 勤務開始時間</label>
+  <input type="time" id="startTime">
+  <label for="store">② 店舗名</label>
+  <input type="text" id="store" placeholder="例：YD清田">
+</div>
+
+<div id="panelOut" style="display:none">
+  <label for="endTime">③ 勤務終了時間</label>
+  <input type="time" id="endTime">
+  <label for="breakTime">④ 合計休憩時間（例 1:00）</label>
+  <input type="text" id="breakTime" placeholder="例：1:00" inputmode="numeric">
+</div>
+
+<div id="loc">📍 位置情報を取得中…</div>
+
+<button type="button" id="submit">送信する</button>
+<div id="msg"></div>
+<div class="note">送信すると、この公式アカウントのトークに報告メッセージが送られます。位置情報は出勤・退勤の記録用です。</div>
+
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script>
+// ★★★ ここに LINE Developers で発行された LIFF ID を貼る ★★★
+var LIFF_ID = '2012983343-nJRktnS3';
+
+var mode = 'in'; // 'in' = 出勤, 'out' = 退勤
+var geo = null;  // { lat: number, lng: number } 取得できたら入る
+
+function $(id) { return document.getElementById(id); }
+function nowHHMM() {
+  var d = new Date();
+  function p(n) { return (n < 10 ? '0' : '') + n; }
+  return p(d.getHours()) + ':' + p(d.getMinutes());
+}
+function setMode(m) {
+  mode = m;
+  $('btnIn').className = (m === 'in') ? 'active' : '';
+  $('btnOut').className = (m === 'out') ? 'active' : '';
+  $('panelIn').style.display = (m === 'in') ? '' : 'none';
+  $('panelOut').style.display = (m === 'out') ? '' : 'none';
+}
+function fetchGeo() {
+  if (!navigator.geolocation) {
+    $('loc').textContent = '📍 この端末では位置情報が使えません（位置なしで送信します）';
+    return;
+  }
+  navigator.geolocation.getCurrentPosition(function (pos) {
+    geo = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+    $('loc').textContent = '📍 位置情報を取得しました';
+  }, function (err) {
+    geo = null;
+    $('loc').textContent = '📍 位置情報を取得できませんでした（位置なしで送信します）';
+  }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+}
+
+window.addEventListener('DOMContentLoaded', function () {
+  $('startTime').value = nowHHMM();
+  $('endTime').value = nowHHMM();
+  $('btnIn').addEventListener('click', function () { setMode('in'); });
+  $('btnOut').addEventListener('click', function () { setMode('out'); });
+  $('submit').addEventListener('click', submit);
+
+  if (LIFF_ID === 'YOUR_LIFF_ID') {
+    $('who').textContent = '（設定中：LIFF ID が未設定です）';
+    $('msg').innerHTML = '<span class="err">管理者設定が終わるまで送信できません。</span>';
+    $('submit').disabled = true;
+    return;
+  }
+  liff.init({ liffId: LIFF_ID }).then(function () {
+    if (!liff.isLoggedIn()) { liff.login(); return; }
+    return liff.getProfile();
+  }).then(function (profile) {
+    if (profile) $('who').textContent = profile.displayName + ' さんの報告';
+    fetchGeo();
+  }).catch(function (err) {
+    $('who').textContent = '';
+    $('msg').innerHTML = '<span class="err">LINE の初期化に失敗しました。公式アカウントのトークから開き直してください。</span>';
+    fetchGeo();
+  });
+});
+
+function submit() {
+  var messages = [];
+  if (mode === 'in') {
+    var t = $('startTime').value;
+    var store = $('store').value.trim();
+    if (!t || !store) {
+      $('msg').innerHTML = '<span class="err">開始時間と店舗名を入力してください。</span>';
+      return;
+    }
+    messages.push({ type: 'text', text: '出勤' });
+    messages.push({ type: 'text', text: t + '\n' + store + (geo ? '' : '\n位置情報なし') });
+  } else {
+    var et = $('endTime').value;
+    var br = $('breakTime').value.trim();
+    if (!et) {
+      $('msg').innerHTML = '<span class="err">終了時間を入力してください。</span>';
+      return;
+    }
+    messages.push({ type: 'text', text: '退勤' });
+    messages.push({ type: 'text', text: et + (br ? '\n' + br : '') + (geo ? '' : '\n位置情報なし') });
+  }
+  if (geo) {
+    messages.push({
+      type: 'location',
+      title: (mode === 'in' ? '出勤' : '退勤') + 'の位置',
+      address: geo.lat.toFixed(6) + ',' + geo.lng.toFixed(6),
+      latitude: geo.lat,
+      longitude: geo.lng
+    });
+  }
+  $('submit').disabled = true;
+  $('msg').textContent = '送信中…';
+  liff.sendMessages(messages).then(function () {
+    $('msg').textContent = '送信しました。ありがとうございます。';
+    setTimeout(function () { try { liff.closeWindow(); } catch (e) {} }, 1200);
+  }).catch(function (err) {
+    $('submit').disabled = false;
+    $('msg').innerHTML = '<span class="err">送信に失敗しました。公式アカウントのトーク画面から開いているか確認して、もう一度お試しください。</span>';
+  });
+}
+</script>
+</body>
+</html>
