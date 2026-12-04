@@ -41,8 +41,8 @@
 <div id="panelOut" style="display:none">
   <label for="endTime">③ 勤務終了時間</label>
   <input type="time" id="endTime">
-  <label for="breakTime">④ 合計休憩時間（例 1:00）</label>
-  <input type="text" id="breakTime" placeholder="例：1:00" inputmode="numeric">
+  <label for="breakTime">④ 合計休憩分数（例 60）</label>
+  <input type="text" id="breakTime" placeholder="例：60" inputmode="numeric">
 </div>
 
 <div id="loc">📍 位置情報を取得中…</div>
@@ -71,6 +71,18 @@ function setMode(m) {
   $('btnOut').className = (m === 'out') ? 'active' : '';
   $('panelIn').style.display = (m === 'in') ? '' : 'none';
   $('panelOut').style.display = (m === 'out') ? '' : 'none';
+}
+function breakToHM(v) {
+  // 休憩は「分数だけの数字」で受け取り、送信時は従来どおり H:MM に直す。
+  // 空欄→''（未申告）/ 0→''（休憩なし＝未申告と同じ扱い）/ 数字以外→null（エラー）
+  if (!v) return '';
+  if (/^(\d+):(\d{1,2})$/.test(v)) return v; // 1:00 のような従来形式はそのまま通す
+  if (!/^\d+$/.test(v)) return null;
+  var mins = parseInt(v, 10);
+  if (mins === 0) return '';
+  var h = Math.floor(mins / 60);
+  var mm = mins % 60;
+  return h + ':' + (mm < 10 ? '0' : '') + mm;
 }
 function fetchGeo() {
   if (!navigator.geolocation) {
@@ -125,9 +137,13 @@ function submit() {
     messages.push({ type: 'text', text: t + '\n' + store + (geo ? '' : '\n位置情報なし') });
   } else {
     var et = $('endTime').value;
-    var br = $('breakTime').value.trim();
+    var br = breakToHM($('breakTime').value.trim());
     if (!et) {
       $('msg').innerHTML = '<span class="err">終了時間を入力してください。</span>';
+      return;
+    }
+    if (br === null) {
+      $('msg').innerHTML = '<span class="err">休憩は分数だけの数字で入力してください（例：60）。</span>';
       return;
     }
     messages.push({ type: 'text', text: '退勤' });
